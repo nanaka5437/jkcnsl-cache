@@ -91,8 +91,6 @@ public abstract class UpstreamChannelBase
         _channel = channel;
         _logger = logger;
         _metrics = metrics;
-        _commentIdleTimeout = TimeSpan.FromSeconds(Math.Max(30,
-            config?.GetValue<int>("CacheServer:CommentIdleTimeoutSeconds", 600) ?? 600));
         _broadcastSendTimeout = TimeSpan.FromSeconds(Math.Max(1,
             config?.GetValue<int>("CacheServer:BroadcastSendTimeoutSeconds", 5) ?? 5));
     }
@@ -200,11 +198,6 @@ public abstract class UpstreamChannelBase
         EnsureRunning();
     }
 
-    // コメントクライアントが何も送ってこない場合の最大待ち時間
-    // （ネットワーク機器/NAT 経路でゾンビ化した接続を検出するため）
-    private readonly TimeSpan _commentIdleTimeout;
-    protected virtual TimeSpan CommentIdleTimeout => _commentIdleTimeout;
-
     // コメントクライアントの接続直後に送るメッセージ（直近コメントの履歴など）
     protected virtual IReadOnlyList<ReadOnlyMemory<byte>> GetInitialMessages() => [];
     // 購読者の登録直後に渡すメッセージ。既定はコメントクライアントと同じ
@@ -271,25 +264,14 @@ public abstract class UpstreamChannelBase
             sendLock.Release();
         }
 
+        // コメントクライアントは受信するだけで、何も送ってこないのが普通。届かないことを理由に切らない。
+        // 応答しなくなった接続は Ping で見つけて切る（ChannelManager.CreateCommentAcceptContext）
         var buf = new byte[256];
-        var idleTimeout = CommentIdleTimeout;
         try
         {
             while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
-                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeoutCts.CancelAfter(idleTimeout);
-                WebSocketReceiveResult result;
-                try
-                {
-                    result = await ws.ReceiveAsync(buf, timeoutCts.Token);
-                }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-                {
-                    _logger.LogDebug("[{Channel}] コメントセッションがアイドルタイムアウトしました: timeoutSeconds={T}",
-                        _channel, (int)idleTimeout.TotalSeconds);
-                    break;
-                }
+                var result = await ws.ReceiveAsync(buf, ct);
                 if (result.MessageType == WebSocketMessageType.Close) break;
             }
         }

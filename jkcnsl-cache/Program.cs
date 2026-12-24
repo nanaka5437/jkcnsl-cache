@@ -165,7 +165,7 @@ app.Map("/comment/{channel}", async (HttpContext ctx, string channel, ChannelMan
         ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
         return;
     }
-    using var ws = await ctx.WebSockets.AcceptWebSocketAsync("msg.nicovideo.jp#json");
+    using var ws = await ctx.WebSockets.AcceptWebSocketAsync(mgr.CreateCommentAcceptContext());
     using var cts = CancellationTokenSource.CreateLinkedTokenSource(
         ctx.RequestAborted, lifetime.ApplicationStopping);
     await mgr.HandleCommentSessionAsync(channel, ws, cts.Token);

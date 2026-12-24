@@ -412,6 +412,23 @@ public class ChannelManager
         }
     }
 
+    private static readonly TimeSpan CommentPingInterval = TimeSpan.FromSeconds(30);
+
+    // コメントセッションの受け入れ設定。通信経路の途中で消えた接続を見つけるため、定期的に Ping を送り、
+    // CommentIdleTimeoutSeconds の間応答がなければ切る。
+    // 「何も送ってこない」ことを理由に切ると、受信するだけの正常なクライアントまで定期的に切れてしまう
+    public WebSocketAcceptContext CreateCommentAcceptContext() => CreateCommentAcceptContext(GetCommentIdleTimeout(_config));
+
+    internal static TimeSpan GetCommentIdleTimeout(IConfiguration config) =>
+        TimeSpan.FromSeconds(Math.Max(30, config.GetValue("CacheServer:CommentIdleTimeoutSeconds", 600)));
+
+    internal static WebSocketAcceptContext CreateCommentAcceptContext(TimeSpan timeout) => new()
+    {
+        SubProtocol = "msg.nicovideo.jp#json",
+        KeepAliveInterval = timeout < CommentPingInterval ? timeout : CommentPingInterval,
+        KeepAliveTimeout = timeout,
+    };
+
     public async Task HandleCommentSessionAsync(string channel, WebSocket ws, CancellationToken ct)
     {
         _metrics.CommentConnected();
