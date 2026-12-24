@@ -1453,7 +1453,7 @@ public sealed class ProgramInfoService : BackgroundService
         int Height,
         bool IsDummy);
 
-    private List<EpgProgram> ParseBsFujiSubChannelPrograms(IEnumerable<string> jsonTexts, string channelNumber)
+    internal List<EpgProgram> ParseBsFujiSubChannelPrograms(IEnumerable<string> jsonTexts, string channelNumber)
     {
         var programs = new List<EpgProgram>();
 
@@ -2063,9 +2063,11 @@ public sealed class ProgramInfoService : BackgroundService
         return new DateTimeOffset(local, _timeZone.GetUtcOffset(local));
     }
 
+    // BSフジの番組表の 1 日は 4:55 に始まり、翌日の時刻は 24 時以降（最後は 28:55）で書かれる。
+    // 4 時台は当日の朝なので、翌日にずらさない
     private DateTimeOffset CreateBsFujiStartTime(DateOnly date, int hour, int minute)
     {
-        if (hour < 5)
+        if (hour < 4)
             date = date.AddDays(1);
         while (hour >= 24)
         {
