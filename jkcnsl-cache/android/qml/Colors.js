@@ -21,7 +21,8 @@ function genreColor(code) {
         "0x9": "#8bc34a", "0xa": "#ff5722", "0xb": "#607d8b",
         "0xf": "#616161",
     }
-    return map[code] || "#37474f"
+    // サーバーのジャンルコードは "0xA" のように大文字で届く
+    return map[String(code || "").toLowerCase()] || "#37474f"
 }
 
 function _mailTokens(mail) {
