@@ -1,6 +1,7 @@
 using jkcnsl_cache;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Security;
@@ -29,7 +30,12 @@ builder.Services.AddSingleton<jkcnsl_cache.Nichan.NichanHttpClient>();
 builder.Services.AddSingleton<jkcnsl_cache.Nichan.NichanBoardService>();
 builder.Services.AddSingleton<jkcnsl_cache.Nichan.NichanBoardCatalog>();
 builder.Services.AddSingleton<jkcnsl_cache.Nichan.NichanMomentumService>();
-builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    // コメントエクスポート（NDJSON）は既定の圧縮対象に入っていない
+    o.MimeTypes = ResponseCompressionDefaults.MimeTypes.Append("application/x-ndjson");
+});
 // ホストはサービスを登録と逆の順に止める。コメント保存は最後に止めて、チャンネル停止までに
 // 届いたコメントも書き出せるよう、最初に登録する。
 builder.Services.AddHostedService(sp => sp.GetRequiredService<CommentStorageService>());
