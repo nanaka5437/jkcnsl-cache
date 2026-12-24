@@ -8,6 +8,11 @@ QVariantList ChannelProxyModel::getSourcesByVideo(const QString &video) const {
     return src ? src->getSourcesByVideo(video) : QVariantList{};
 }
 
+QString ChannelProxyModel::defaultSourceKey(const QString &video) const {
+    auto *src = qobject_cast<ChannelModel *>(sourceModel());
+    return src ? src->defaultSourceKey(video) : video;
+}
+
 ChannelProxyModel::ChannelProxyModel(QObject *parent)
     : QSortFilterProxyModel(parent)
     , m_settings(QStringLiteral("jkcnsl"), QStringLiteral("jkcnsl-qt"))

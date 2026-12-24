@@ -123,8 +123,10 @@ ApplicationWindow {
 
                 ChannelListPage {
                     onChannelSelected: function(video, name) {
-                        commentWs.connectTo(settings.serverUrl, video)
-                        watchWs.connectTo(settings.serverUrl, video, settings.userSession)
+                        // 公式ソースの無いチャンネルでは、実際に使うソースのキーで開かないと投稿欄が出ない
+                        const source = channelModel.defaultSourceKey(video)
+                        commentWs.connectTo(settings.serverUrl, source)
+                        watchWs.connectTo(settings.serverUrl, source, settings.userSession)
                         commentModel.clear()
                         rootStack.push(commentPageComp, { channelVideo: video, channelName: name })
                     }

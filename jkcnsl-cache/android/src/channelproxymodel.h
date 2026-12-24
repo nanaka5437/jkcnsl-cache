@@ -36,6 +36,7 @@ public:
     void setSourceModel(QAbstractItemModel *sourceModel) override;
 
     Q_INVOKABLE QVariantList getSourcesByVideo(const QString &video) const;
+    Q_INVOKABLE QString defaultSourceKey(const QString &video) const;
     Q_INVOKABLE bool isChannelHidden(const QString &video) const;
     Q_INVOKABLE void setChannelHidden(const QString &video, bool hidden);
     Q_INVOKABLE void clearHidden();

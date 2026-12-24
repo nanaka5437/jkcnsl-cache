@@ -61,6 +61,23 @@ QVariantList ChannelModel::getSourcesByVideo(const QString &video) const {
     return it != m_videoToRow.end() ? getSources(it.value()) : QVariantList{};
 }
 
+QString ChannelModel::defaultSourceKey(const QString &video) const {
+    const auto it = m_videoToRow.find(video);
+    if (it == m_videoToRow.end()) return video;
+
+    const auto &sources = m_channels.at(it.value()).sources;
+    // 公式、避難所の順。サーバーが jk{id} だけで接続されたときに選ぶ順番と同じ
+    for (const QString &key : {video, video + QStringLiteral("r")}) {
+        if (std::any_of(sources.cbegin(), sources.cend(), [&key](const ChannelSource &source) {
+                return source.configured && source.key == key; }))
+            return key;
+    }
+    for (const auto &source : sources) {
+        if (source.configured) return source.key;
+    }
+    return video;
+}
+
 QVariantList ChannelModel::getSources(int row) const {
     if (row < 0 || row >= m_channels.size()) return {};
     QVariantList list;
