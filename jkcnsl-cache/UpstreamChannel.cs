@@ -72,25 +72,9 @@ public sealed class UpstreamChannel : UpstreamChannelBase
         _fallbackMaxCommentLength = Math.Max(1, config.GetValue<int>("CacheServer:LocalStream:MaxCommentLength", 75));
     }
 
-    public override async Task AddClientAndWaitAsync(WebSocket ws, CancellationToken ct)
-    {
-        using (var sendCts = CreateInitialSendTimeout(ct))
-        {
-            try
-            {
-                foreach (var message in GetControlMessagesSnapshot())
-                    await ws.SendAsync(message, WebSocketMessageType.Text, true, sendCts.Token);
-            }
-            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or InvalidOperationException)
-            {
-                return;
-            }
-        }
-
-        await base.AddClientAndWaitAsync(ws, ct);
-    }
-
-    protected override IReadOnlyList<ReadOnlyMemory<byte>> GetSubscriberInitialMessages() =>
+    // 上流から届いた制御メッセージ（thread など）を、あとから来た相手にも最初に渡す。
+    // 送るのは登録後（基底クラス）。登録前に送ると、その間に届いたコメントがどこにも乗らずに欠ける
+    protected override IReadOnlyList<ReadOnlyMemory<byte>> GetInitialMessages() =>
         GetControlMessagesSnapshot().Select(m => (ReadOnlyMemory<byte>)m).ToArray();
 
     protected override async Task ConnectAndReceiveAsync(CancellationToken ct)
@@ -481,7 +465,7 @@ public sealed class UpstreamChannel : UpstreamChannelBase
             return _controlMessages.ToArray();
     }
 
-    private void CacheControlMessage(ReadOnlyMemory<byte> message)
+    internal void CacheControlMessage(ReadOnlyMemory<byte> message)
     {
         lock (_controlMessageLock)
         {
