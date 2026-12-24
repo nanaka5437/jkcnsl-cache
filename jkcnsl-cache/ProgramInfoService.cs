@@ -597,8 +597,9 @@ public sealed class ProgramInfoService : BackgroundService
                 continue;
             }
 
+            // 放送日の境目（5:00）をまたぐ番組は当日分と翌日分の両方に入っているので、1 つにまとめる
             foreach (var (jkId, programs) in areaPrograms)
-                AddPrograms(epgPrograms, jkId, programs);
+                AddPrograms(epgPrograms, jkId, programs.DistinctBy(program => program.StartAt));
         }
 
         if (targets.Length > 0 && failed == targets.Length)
