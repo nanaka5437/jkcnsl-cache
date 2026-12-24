@@ -55,7 +55,6 @@ let scheduleFetchEpoch = 0
 let schedulePendingDate: string | null = null
 let scheduleSelectedDate: string | null = null
 let scheduleDateRange: ScheduleDateRange = { earliestDate: null, latestDate: null }
-let scheduleDateRangeLoaded = false
 const LS_NG          = 'jkcnsl-ng-users'
 const LS_FONT_SCALE  = 'jkcnsl-font-scale'
 const LS_SCROLL_SPEED = 'jkcnsl-scroll-speed'
@@ -720,10 +719,8 @@ function setViewMode(mode: ViewMode) {
   commentPanel.hidden = mode !== 'watch'
   scheduleView.hidden = mode !== 'schedule'
   if (mode === 'schedule') {
-    if (!scheduleDateRangeLoaded)
-      fetchScheduleDateRange()
-    if (!schedule && !scheduleLoading)
-      fetchSchedule()
+    // 番組表を閉じている間の更新は取りに行っていないので、開くたびに取り直す
+    refreshSchedule('programs')
     updateScheduleDateNav()
   }
 }
@@ -1305,7 +1302,6 @@ async function fetchScheduleDateRange() {
     const res = await fetch('/api/programs/schedule/range')
     if (!res.ok) return
     scheduleDateRange = await res.json() as ScheduleDateRange
-    scheduleDateRangeLoaded = true
     updateScheduleDateNav()
   } catch { /* ignore */ }
 }
@@ -1496,6 +1492,8 @@ function currentBroadcastDateString() {
 
 function refreshSchedule(trigger: 'clock' | 'programs') {
   if (viewMode !== 'schedule') return
+  // 番組情報が増えると、選べる日付の範囲も変わる
+  if (trigger === 'programs') fetchScheduleDateRange()
   // 取得中の番組更新はまとめて、日付選択の結果が確定してから再判定する。
   if (trigger === 'programs' && scheduleLoading) scheduleRefreshQueued = true
   if (shouldRefreshSchedule(schedule, scheduleSelectedDate, scheduleLoading, schedulePendingDate, trigger, Date.now()))
