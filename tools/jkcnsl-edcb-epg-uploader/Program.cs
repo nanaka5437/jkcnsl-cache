@@ -1334,7 +1334,9 @@ internal sealed class UploadWorker
                     await UploadProgramsAsync(httpClient, config, mapping.Video, programs, cancellationToken);
                 }
             }
-            catch (OperationCanceledException)
+            // HttpClient の時間切れも TaskCanceledException になる。停止の指示と区別しないと、
+            // 1 チャンネルの時間切れで残りのチャンネルまで送られない
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
