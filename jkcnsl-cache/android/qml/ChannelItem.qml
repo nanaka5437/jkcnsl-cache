@@ -16,6 +16,9 @@ ItemDelegate {
     property string programTitle:     ""
     property string programGenreCode: ""
 
+    // 見出しが折りたたまれているとき true。一覧の行としては残し、場所を取らないようにする
+    property bool collapsed: false
+
     // 管理モード用
     property bool manageMode: false
     property bool isHidden:   false
@@ -61,7 +64,8 @@ ItemDelegate {
         return root.clr.border
     }
 
-    height: 64
+    height: collapsed ? 0 : 64
+    visible: !collapsed
     padding: 0; leftPadding: 0; rightPadding: 0
     opacity: root.isHidden && !root.manageMode ? 0.0 : (root.isHidden ? 0.4 : 1.0)
 
