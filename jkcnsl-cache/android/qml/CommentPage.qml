@@ -472,8 +472,30 @@ Page {
                 }
             }
 
-            onCountChanged: Qt.callLater(commentList.positionViewAtEnd)
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            // 末尾を見ている間だけ新着に合わせて進む。読み返すために動かすと止まり、末尾へ戻すと再開する
+            property bool followTail: true
+            onMovementEnded: followTail = atYEnd
+
+            function showNewest() {
+                if (followTail && !moving && !commentScrollBar.pressed)
+                    positionViewAtEnd()
+            }
+
+            // 一覧の onCountChanged は使わない。上限（500 件）に達すると古い行と入れ替わるだけになり、
+            // 件数が変わらないので届かなくなる。モデルの通知は 1 件ごとに届く
+            Connections {
+                target: commentModel
+                function onCountChanged() {
+                    if (commentModel.count === 0) commentList.followTail = true
+                    Qt.callLater(commentList.showNewest)
+                }
+            }
+
+            ScrollBar.vertical: ScrollBar {
+                id: commentScrollBar
+                policy: ScrollBar.AsNeeded
+                onPressedChanged: if (!pressed) commentList.followTail = commentList.atYEnd
+            }
         }
 
         // 弾幕オーバーレイモード
