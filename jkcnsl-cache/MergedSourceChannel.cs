@@ -72,57 +72,14 @@ public sealed class MergedSourceChannel : UpstreamChannelBase
         var refuge = _acquire(_refugeKey);
         try
         {
-            return await refuge.PostCommentAsync(ConvertPostVpos(json, refuge.VposBaseTime), ct);
+            if (refuge.VposBaseTime is { } refugeBase)
+                json = RebasePostVpos(json, new DateTimeOffset(_vposBaseTicks, TimeSpan.Zero), refugeBase);
+            return await refuge.PostCommentAsync(json, ct);
         }
         finally
         {
             // 止めるかどうかは購読の解除時・セッション終了時に任せる
             _releaseRef(_refugeKey, refuge, false);
-        }
-    }
-
-    private ReadOnlyMemory<byte> ConvertPostVpos(ReadOnlyMemory<byte> json, DateTimeOffset? refugeBase)
-    {
-        if (refugeBase is not { } toBase) return json;
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object ||
-                !data.TryGetProperty("vpos", out var vposElement) || !vposElement.TryGetInt64(out var vpos))
-                return json;
-            var converted = Math.Clamp(vpos + (_vposBaseTicks - toBase.UtcTicks) / TimeSpan.TicksPerMillisecond / 10,
-                0, int.MaxValue);
-            using var ms = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(ms))
-            {
-                writer.WriteStartObject();
-                foreach (var prop in root.EnumerateObject())
-                {
-                    if (prop.Name != "data")
-                    {
-                        prop.WriteTo(writer);
-                        continue;
-                    }
-                    writer.WritePropertyName("data");
-                    writer.WriteStartObject();
-                    foreach (var field in data.EnumerateObject())
-                    {
-                        if (field.Name == "vpos")
-                            writer.WriteNumber("vpos", converted);
-                        else
-                            field.WriteTo(writer);
-                    }
-                    writer.WriteEndObject();
-                }
-                writer.WriteEndObject();
-            }
-            return ms.ToArray();
-        }
-        catch (JsonException)
-        {
-            return json;
         }
     }
 

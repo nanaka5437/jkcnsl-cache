@@ -173,6 +173,53 @@ public abstract class UpstreamChannelBase
         }
     }
 
+    // postComment の vpos を、from を 0 とした値から to を 0 とした値に直す
+    internal static ReadOnlyMemory<byte> RebasePostVpos(ReadOnlyMemory<byte> json, DateTimeOffset from, DateTimeOffset to)
+    {
+        var shift = (from.UtcTicks - to.UtcTicks) / TimeSpan.TicksPerMillisecond / 10;
+        if (shift == 0) return json;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object ||
+                !data.TryGetProperty("vpos", out var vposElement) || vposElement.ValueKind != JsonValueKind.Number ||
+                !vposElement.TryGetInt64(out var vpos))
+                return json;
+            using var ms = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(ms))
+            {
+                writer.WriteStartObject();
+                foreach (var prop in root.EnumerateObject())
+                {
+                    if (prop.Name != "data")
+                    {
+                        prop.WriteTo(writer);
+                        continue;
+                    }
+                    writer.WritePropertyName("data");
+                    writer.WriteStartObject();
+                    foreach (var field in data.EnumerateObject())
+                    {
+                        if (field.Name == "vpos")
+                            writer.WriteNumber("vpos", Math.Clamp(vpos + shift, 0, int.MaxValue));
+                        else
+                            field.WriteTo(writer);
+                    }
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndObject();
+            }
+            return ms.ToArray();
+        }
+        // 片割れのサロゲートを含む文字列は、JSON としては読めても書き直すときに InvalidOperationException になる
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return json;
+        }
+    }
+
     public void EnsureRunning()
     {
         lock (this)

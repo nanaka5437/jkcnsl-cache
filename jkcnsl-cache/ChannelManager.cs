@@ -182,10 +182,8 @@ public class ChannelManager
             var upstream = handshakeUpstream = AcquireChannel(canonical, upstreamValue);
             var threadId = upstream.GetDownstreamThreadId(channel);
             // 上流の実際の vposBaseTime があればそれを使う（vpos 計算が正確になる）
-            var upstreamVposBase = upstream.VposBaseTime;
-            var vposBase = upstreamVposBase.HasValue
-                ? upstreamVposBase.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss+00:00")
-                : DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss+00:00");
+            var sessionVposBase = GetRoomVposBase(upstream) ?? TruncateToSeconds(DateTimeOffset.UtcNow);
+            var vposBase = sessionVposBase.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss+00:00");
             var now = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz");
 
             // startWatching を受け取り commentable / cookie を確認する
@@ -340,6 +338,12 @@ public class ChannelManager
                                 continue;
                             }
 
+                            // クライアントの vpos は room で伝えた基準で計算されている。その後に上流の基準が分かった・
+                            // 変わったとき（最初の視聴者は上流につながる前に room を受け取る）は、ずれを直してから投稿する
+                            ReadOnlyMemory<byte> postBody = msgBytes.AsMemory(0, msgLen);
+                            if (GetRoomVposBase(postUpstream) is { } currentVposBase)
+                                postBody = UpstreamChannelBase.RebasePostVpos(postBody, sessionVposBase, currentVposBase);
+
                             ReadOnlyMemory<byte> response;
                             var watchTarget = postUpstream.WatchTarget;
                             if (!isLocalPostTarget && !string.IsNullOrEmpty(clientCookie) && !string.IsNullOrEmpty(watchTarget))
@@ -347,14 +351,14 @@ public class ChannelManager
                                 // per-client NicoNico セッション経由で投稿
                                 _logger.LogDebug("[{Ch}] per-client投稿: target={T}", channel, watchTarget);
                                 response = await PostViaNicovideoAsync(
-                                    watchTarget, clientCookie, msgBytes.AsMemory(0, msgLen), _logger, channel, ct);
+                                    watchTarget, clientCookie, postBody, _logger, channel, ct);
                             }
                             else
                             {
                                 // 共有 upstream セッション経由で投稿（NX-Jikkyo 等）
                                 var postJson = isLocalPostTarget
-                                    ? AddLocalUserId(msgBytes.AsMemory(0, msgLen), localUserId)
-                                    : msgBytes.AsMemory(0, msgLen);
+                                    ? AddLocalUserId(postBody, localUserId)
+                                    : postBody;
                                 response = await postUpstream.PostCommentAsync(postJson, ct);
                             }
                             if (isLocalPostTarget)
@@ -396,6 +400,13 @@ public class ChannelManager
             if (canonical != null) ReleaseIfIdle(canonical);
         }
     }
+
+    // room で伝える vposBaseTime。伝える形式に合わせて秒単位にそろえる
+    private static DateTimeOffset? GetRoomVposBase(UpstreamChannelBase upstream) =>
+        upstream.VposBaseTime is { } time ? TruncateToSeconds(time) : null;
+
+    private static DateTimeOffset TruncateToSeconds(DateTimeOffset time) =>
+        DateTimeOffset.FromUnixTimeSeconds(time.ToUnixTimeSeconds());
 
     private static async Task<WebSocketReceiveResult> ReceiveWatchAsync(
         WebSocket ws, byte[] buffer, TimeSpan idleTimeout, CancellationToken ct)
