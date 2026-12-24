@@ -542,7 +542,17 @@ internal sealed class SettingsForm : Form
             return;
         }
 
-        _configStore.Update(updated, saveLocalSettings: true);
+        try
+        {
+            _configStore.Update(updated, saveLocalSettings: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _logger.Error("設定を保存できませんでした。", ex);
+            MessageBox.Show($"local/appsettings.json に保存できませんでした。\n{ex.Message}", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         _scheduler.ReloadSchedule();
         _logger.Info("設定を保存しました。");
         ShowStatus("local/appsettings.json に保存しました。");
@@ -1589,11 +1599,11 @@ internal sealed class ConfigStore
     {
         lock (_gate)
         {
-            _current = config.DeepClone();
             if (saveLocalSettings)
             {
-                SaveLocalSettings(_current);
+                SaveLocalSettings(config);
             }
+            _current = config.DeepClone();
         }
     }
 
@@ -1613,13 +1623,29 @@ internal sealed class ConfigStore
     private void SaveLocalSettings(AppConfig config)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_paths.LocalAppSettingsPath)!);
-        var root = new JsonObject
+
+        // 書き換えるのは設定画面で扱う項目だけ。手で書いた Edcb（接続先）・Window などは残す
+        var root = new JsonObject();
+        if (File.Exists(_paths.LocalAppSettingsPath))
         {
-            ["ImportApi"] = JsonSerializer.SerializeToNode(config.ImportApi, JsonDefaults.Options),
-            ["Scheduler"] = JsonSerializer.SerializeToNode(config.Scheduler, JsonDefaults.Options),
-            ["ServiceMappings"] = JsonSerializer.SerializeToNode(config.ServiceMappings, JsonDefaults.Options)
-        };
+            MergeFile(root, _paths.LocalAppSettingsPath);
+        }
+
+        ReplaceSection(root, "ImportApi", config.ImportApi);
+        ReplaceSection(root, "Scheduler", config.Scheduler);
+        ReplaceSection(root, "ServiceMappings", config.ServiceMappings);
         File.WriteAllText(_paths.LocalAppSettingsPath, root.ToJsonString(JsonDefaults.Options), new UTF8Encoding(false));
+    }
+
+    private static void ReplaceSection<T>(JsonObject root, string name, T value)
+    {
+        // 読み込みは大文字と小文字を区別しないので、表記違いの同じ項目が残ると、そちらが優先されることがある
+        foreach (var key in root.Select(x => x.Key).Where(x => x.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            root.Remove(key);
+        }
+
+        root[name] = JsonSerializer.SerializeToNode(value, JsonDefaults.Options);
     }
 
     private static void MergeFile(JsonObject target, string path)

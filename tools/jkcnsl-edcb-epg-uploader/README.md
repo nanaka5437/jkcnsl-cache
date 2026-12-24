@@ -30,6 +30,8 @@ EDCB の番組表を読み取り、`jkcnsl-cache` の `POST /api/admin/epg/impor
 - `Scheduler.RunImmediately`
 - `ServiceMappings`
 
+保存先は `local/appsettings.json` です。手で書いたほかの項目（`Edcb` や `Window` など）はそのまま残ります。
+
 `送信チャンネル設定` では、`追加` から EDCB のサービス一覧を開いて対象チャンネルを選べます。`ONID / TSID / SID` は EDCB の識別子なので読み取り専用です。
 
 ## よく使うコマンド
