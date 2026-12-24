@@ -31,11 +31,12 @@ export const POST_SIZES = [
 const POST_COLOR_COMMANDS = new Set(POST_COLORS.map(c => c.command))
 const POST_POSITION_COMMANDS = new Set(POST_POSITIONS.map(c => c.command))
 const POST_SIZE_COMMANDS = new Set(POST_SIZES.map(c => c.command))
+const POST_FONT_COMMANDS = new Set(['defont', 'mincho', 'gothic'])
 const POST_KNOWN_COMMANDS = new Set([
   ...POST_COLOR_COMMANDS,
   ...POST_POSITION_COMMANDS,
   ...POST_SIZE_COMMANDS,
-  'defont',
+  ...POST_FONT_COMMANDS,
 ])
 
 export interface CommandState {
@@ -57,7 +58,7 @@ export function parseCommandState(mail: string): CommandState {
     if (POST_COLOR_COMMANDS.has(raw)) { color = raw; continue }
     if (POST_POSITION_COMMANDS.has(raw)) { position = raw; continue }
     if (POST_SIZE_COMMANDS.has(raw)) { size = raw; continue }
-    if (raw === 'defont') { font = raw; continue }
+    if (POST_FONT_COMMANDS.has(raw)) { font = raw; continue }
     if (!POST_KNOWN_COMMANDS.has(raw)) extras.push(raw)
   }
   return { color, position, size, font, extras }
@@ -79,14 +80,15 @@ export function compactPostMail(mail: string) {
   return buildPostMail(parseCommandState(mail))
 }
 
-// 自分の投稿をオーバーレイにすぐ出すときの見た目（色・大きさ・位置）
+// 投稿で送るコマンド（色・大きさ・位置・フォント）
 export function parsePostMail(mail: string) {
-  let color = 'white', size = 'medium', position = 'naka'
+  let color = 'white', size = 'medium', position = 'naka', font = 'defont'
   for (const p of mail.toLowerCase().split(/\s+/).filter(Boolean)) {
     if (p.startsWith('#') && /^#[0-9a-f]{6}$/.test(p)) { color = p; continue }
     if (POST_COLOR_COMMANDS.has(p)) { color = p; continue }
     if (p === 'big' || p === 'small' || p === 'medium') { size = p; continue }
     if (p === 'ue' || p === 'shita' || p === 'naka')  { position = p; continue }
+    if (POST_FONT_COMMANDS.has(p)) { font = p; continue }
   }
-  return { color, size, position }
+  return { color, size, position, font }
 }

@@ -10,6 +10,10 @@ describe('parseCommandState', () => {
       color: 'red', position: 'ue', size: 'big', font: 'defont', extras: ['184', 'foo'],
     })
   })
+  it('フォントは extras に入れない', () => {
+    expect(parseCommandState('mincho')).toEqual({ color: 'white', position: 'naka', size: 'medium', font: 'mincho', extras: [] })
+    expect(parseCommandState('gothic red').font).toBe('gothic')
+  })
   it('#rrggbb の色を受け付け、形式違いは extras に回す', () => {
     expect(parseCommandState('#a1B2c3').color).toBe('#a1b2c3')
     expect(parseCommandState('#12345').extras).toEqual(['#12345'])
@@ -29,13 +33,16 @@ describe('buildPostMail / compactPostMail', () => {
   it('compact は順序をそろえ、既定値を省く', () => {
     expect(compactPostMail('white naka medium defont')).toBe('')
     expect(compactPostMail('big  184 RED ue')).toBe('red ue big 184')
+    expect(compactPostMail('184 mincho big')).toBe('big mincho 184')
   })
 })
 
 describe('parsePostMail', () => {
-  it('オーバーレイ表示用の色・大きさ・位置を読む', () => {
-    expect(parsePostMail('red shita big')).toEqual({ color: 'red', size: 'big', position: 'shita' })
-    expect(parsePostMail('#00ff00 small ue')).toEqual({ color: '#00ff00', size: 'small', position: 'ue' })
-    expect(parsePostMail('184')).toEqual({ color: 'white', size: 'medium', position: 'naka' })
+  it('投稿で送る色・大きさ・位置・フォントを読む', () => {
+    expect(parsePostMail('red shita big')).toEqual({ color: 'red', size: 'big', position: 'shita', font: 'defont' })
+    expect(parsePostMail('#00ff00 small ue')).toEqual({ color: '#00ff00', size: 'small', position: 'ue', font: 'defont' })
+    expect(parsePostMail('184')).toEqual({ color: 'white', size: 'medium', position: 'naka', font: 'defont' })
+    expect(parsePostMail('Mincho')).toEqual({ color: 'white', size: 'medium', position: 'naka', font: 'mincho' })
+    expect(parsePostMail('gothic blue')).toEqual({ color: 'blue', size: 'medium', position: 'naka', font: 'gothic' })
   })
 })
