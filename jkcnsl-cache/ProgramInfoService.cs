@@ -20,6 +20,9 @@ public sealed class ProgramInfoService : BackgroundService
     private readonly object _lock = new();
     private readonly Dictionary<string, ProgramInfo> _currentPrograms = new();
     private readonly Dictionary<string, List<EpgProgram>> _epgPrograms = new();
+    // 外部インポートを重ねる前の番組表。取得に失敗した・今回は取得しない取得元の分は、ここから引き継ぐ。
+    // _epgPrograms から引き継ぐと、取り込んだ番組までベースの番組表（epg_programs）に保存されてしまう
+    private readonly Dictionary<string, List<EpgProgram>> _baseEpgPrograms = new();
     private readonly HashSet<DateOnly> _loadedBroadcastDates = new();
     private DateOnly? _loadedAtxBroadcastDate;
     private DateOnly? _loadedOujBroadcastDate;
@@ -470,6 +473,10 @@ public sealed class ProgramInfoService : BackgroundService
 
         lock (_lock)
         {
+            _baseEpgPrograms.Clear();
+            foreach (var (jkId, programs) in newEpgPrograms)
+                _baseEpgPrograms[jkId] = programs.ToList();
+
             // 外部インポートの反映は、差し替えと同じロックの中で DB から読む。
             // ロックの外で読むと、その後に届いたインポート（メモリへの反映）が差し替えで消えてしまう。
             OverlayImportedPrograms(newEpgPrograms,
@@ -580,7 +587,7 @@ public sealed class ProgramInfoService : BackgroundService
                     foreach (var (jkId, info) in jikkyoToTVer)
                     {
                         if (info.Type == type && info.Area == area &&
-                            _epgPrograms.TryGetValue(jkId, out var previous))
+                            _baseEpgPrograms.TryGetValue(jkId, out var previous))
                             epgPrograms[jkId] = previous.ToList();
                     }
                 }
@@ -719,7 +726,7 @@ public sealed class ProgramInfoService : BackgroundService
         var boundary = CreateBroadcastBoundary(broadcastDate);
         lock (_lock)
         {
-            if (_epgPrograms.TryGetValue(channelVideo, out var programs))
+            if (_baseEpgPrograms.TryGetValue(channelVideo, out var programs))
             {
                 var remaining = programs.Where(p => p.EndAt > boundary).ToList();
                 if (remaining.Count > 0)
