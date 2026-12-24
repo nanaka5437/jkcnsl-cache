@@ -114,6 +114,7 @@ public sealed class WatchPostVposTests : IAsyncLifetime
     [InlineData("""{"type":"postComment","data":{"text":"a"}}""", null)]
     [InlineData("""{"type":"postComment","data":{"text":"a","vpos":"500"}}""", null)]
     [InlineData("""{"type":"postComment","data":""", null)]
+    [InlineData("""{"type":"postComment","data":{"text":"\ud83d","vpos":500}}""", null)]   // 絵文字の片割れだけ
     public void RebasePostVpos_ShiftsOnlyValidVpos(string json, string? expected)
     {
         // 上流の基準は 1 時間前

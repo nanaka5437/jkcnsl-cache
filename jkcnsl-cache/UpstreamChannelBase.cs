@@ -214,7 +214,8 @@ public abstract class UpstreamChannelBase
             }
             return ms.ToArray();
         }
-        catch (JsonException)
+        // 片割れのサロゲートを含む文字列は、JSON としては読めても書き直すときに InvalidOperationException になる
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return json;
         }
