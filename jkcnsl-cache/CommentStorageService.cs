@@ -192,7 +192,9 @@ public sealed class CommentStorageService : BackgroundService
                 anonVal = chat.TryGetProperty("anonymity", out var anon) && anon.ValueKind == JsonValueKind.Number && anon.TryGetInt32(out var anonInt) ? anonInt : 0;
                 mailVal = chat.TryGetProperty("mail",      out var mail) && mail.ValueKind == JsonValueKind.String ? (object?)mail.GetString() ?? DBNull.Value : DBNull.Value;
             }
-            catch (JsonException) { continue; /* malformed JSON は無視 */ }
+            // 壊れた 1 件は飛ばす。片割れのサロゲート（"\\ud83d" だけなど）を含む文字列は JSON としては読めても
+            // GetString が InvalidOperationException になる。ここで投げると同じバッチの全件が失われる
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException) { continue; }
 
             pRecv.Value = entry.ReceivedAt;
             pCh.Value   = entry.Channel;
