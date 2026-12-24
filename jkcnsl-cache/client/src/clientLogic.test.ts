@@ -8,6 +8,7 @@ import {
   channelsStreamRetryDelay,
   formatCountdown,
   formatJst,
+  includeNewChannels,
   isHttpsUrl,
   readStoredNumber,
   readStoredStringArray,
@@ -44,6 +45,29 @@ describe('readStoredStringArray', () => {
   })
   it('文字列以外の要素は捨てる', () => {
     expect(readStoredStringArray(storage({ k: '["a",1,null,"b",{}]' }), 'k')).toEqual(['a', 'b'])
+  })
+})
+
+describe('includeNewChannels', () => {
+  it('初回は、すべてのチャンネルを表示する側に入れる', () => {
+    const selected = new Set<string>()
+    const known = new Set<string>()
+    expect(includeNewChannels(selected, known, ['jk1', 'jk2'])).toBe(true)
+    expect([...selected]).toEqual(['jk1', 'jk2'])
+    expect([...known]).toEqual(['jk1', 'jk2'])
+  })
+  it('増えたチャンネルだけを加え、利用者が外したチャンネルは戻さない', () => {
+    const selected = new Set(['jk1'])
+    const known = new Set(['jk1', 'jk2'])
+    expect(includeNewChannels(selected, known, ['jk1', 'jk2', 'jk3'])).toBe(true)
+    expect([...selected]).toEqual(['jk1', 'jk3'])
+    expect([...known]).toEqual(['jk1', 'jk2', 'jk3'])
+  })
+  it('増えていなければ何も変えない（サーバーから消えたチャンネルの選択も残す）', () => {
+    const selected = new Set(['jk1', 'jk3'])
+    const known = new Set(['jk1', 'jk2', 'jk3'])
+    expect(includeNewChannels(selected, known, ['jk1', 'jk2'])).toBe(false)
+    expect([...selected]).toEqual(['jk1', 'jk3'])
   })
 })
 
