@@ -385,6 +385,9 @@ public class ChannelManager
 
             await UpstreamChannelBase.CloseQuietlyAsync(ws, WebSocketCloseStatus.NormalClosure, "");
         }
+        // 最初のやり取りの途中で回線が切れた場合。よくあることなので、未処理の例外としてログに残さない
+        catch (WebSocketException) { }
+        catch (OperationCanceledException) { }
         finally
         {
             _metrics.WatchDisconnected();
