@@ -264,7 +264,10 @@ public sealed class MergedSourceChannel : UpstreamChannelBase
             }
             return output;
         }
-        catch (JsonException)
+        // 書き直せない 1 件は飛ばす。片割れのサロゲート（"\ud83d" だけなど）を含む文字列は、JSON としては読めても
+        // 書き直すときに InvalidOperationException になる。ここで投げると元ソースの購読が外れ、
+        // つなぎ直すまで（5 秒以上）のコメントがすべて欠ける
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return null;
         }
