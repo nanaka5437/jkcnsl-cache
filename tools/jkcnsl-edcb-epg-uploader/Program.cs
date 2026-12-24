@@ -1928,7 +1928,8 @@ internal static class ConsoleMode
             return true;
         }
 
-        return false;
+        // 残るのは引数なしの常駐だけ。トレイを使わないときは、コンソールが無いと状態が見えず、Ctrl+C で止めることもできない
+        return !config.Scheduler.UseTrayIcon;
     }
 
     private static void RebindStandardStreams()
