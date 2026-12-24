@@ -37,9 +37,10 @@ public abstract class UpstreamChannelBase
     public virtual string? CurrentTarget => null;
     public virtual bool IsScheduled => false;
     public virtual DateTimeOffset? ScheduledStartUtc => null;
-    // 意図的な fallbackLocal 待機中（バックオフ・再確認インターバル等）であり
+    // 意図的な fallbackLocal 待機中（403 後の待機・再確認インターバル等）であり
     // ウォッチドッグが再起動を抑制すべき状態かどうか
-    public virtual bool IsIntentionalFallbackWait => false;
+    public virtual bool IsIntentionalFallbackWait => _forbiddenWaiting;
+    private volatile bool _forbiddenWaiting;
     public virtual DateTimeOffset? VposBaseTime
     {
         get
@@ -575,8 +576,11 @@ public abstract class UpstreamChannelBase
                     _logger.LogWarning(
                         "[{Channel}] 上流から403が返りました。1時間後に再試行します: attempt={Attempt} fallback={Fallback} status={Status} currentTarget={CurrentTarget}",
                         _channel, attemptId, IsLocalFallbackActive, Status, CurrentTarget ?? "(null)");
+                    // 印を付けないと、ウォッチドッグが 10 分で再起動し、断られた相手にまたつなぎに行く
+                    _forbiddenWaiting = true;
                     try { await Task.Delay(TimeSpan.FromHours(1), ct); }
                     catch (OperationCanceledException) { break; }
+                    finally { _forbiddenWaiting = false; }
                     continue;
                 }
                 // ±50% のジッターを加えてチャンネル間の再接続タイミングを分散

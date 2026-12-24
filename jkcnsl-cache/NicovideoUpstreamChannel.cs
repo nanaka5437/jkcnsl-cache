@@ -45,7 +45,7 @@ public sealed class NicovideoUpstreamChannel : UpstreamChannelBase
     private void SetScheduledStartUtc(DateTimeOffset? value) =>
         Interlocked.Exchange(ref _scheduledStartUtcTicks, value?.UtcTicks ?? 0);
     // 配信なし確認インターバル中（watch_page_unavailable）または非公式検索バッチ待ちは意図的な待機
-    public override bool IsIntentionalFallbackWait => _isRetryWaiting;
+    public override bool IsIntentionalFallbackWait => _isRetryWaiting || base.IsIntentionalFallbackWait;
     public override DateTimeOffset? VposBaseTime
     {
         get
@@ -73,8 +73,11 @@ public sealed class NicovideoUpstreamChannel : UpstreamChannelBase
     // HttpClient はチャンネルインスタンスではなくクラス全体で共有する。
     // インスタンスごとに保有すると、チャンネル再生成時にソケットがリークし、
     // また PooledConnectionLifetime による DNS 再解決も効かなくなる。
-    private static readonly HttpClient _pageClient = CreatePageClient();
+    private static readonly HttpClient SharedPageClient = CreatePageClient();
     private static readonly HttpClient _streamClient = CreateStreamClient();
+    private readonly HttpClient _pageClient;
+    // WebSocket の接続要求を通す先（null なら通常の接続）
+    private readonly HttpMessageInvoker? _webSocketInvoker;
 
     private static HttpClient CreatePageClient()
     {
@@ -106,10 +109,13 @@ public sealed class NicovideoUpstreamChannel : UpstreamChannelBase
 
     private const int MaxChunkSize = 1048576;
 
+    // handler はテスト用。指定すると watch ページの取得と WebSocket の接続要求がここを通る
     public NicovideoUpstreamChannel(string channel, string lvId, IConfiguration config, ILogger logger, TimeSpan noStreamCheckInterval,
-        MetricsService metrics, NicovideoSearchService? searchService = null)
+        MetricsService metrics, NicovideoSearchService? searchService = null, HttpMessageHandler? handler = null)
         : base(channel, logger, metrics, config)
     {
+        _pageClient = handler == null ? SharedPageClient : new HttpClient(handler, disposeHandler: false);
+        _webSocketInvoker = handler == null ? null : new HttpMessageInvoker(handler, disposeHandler: false);
         _lvId = lvId;
         _noStreamCheckInterval = noStreamCheckInterval;
         _searchService = searchService;
@@ -269,11 +275,6 @@ public sealed class NicovideoUpstreamChannel : UpstreamChannelBase
         SetFallbackState(false, "watch_websocket_connecting");
         _logger.LogInformation("[{Channel}] nicovideo WebSocket接続開始: attempt={Attempt} activeLvId={LvId} url={Url}",
             _channel, CurrentConnectionAttemptId, activeLvId, webSocketUrl);
-        await watchWs.ConnectAsync(new Uri(webSocketUrl), ct);
-        _logger.LogInformation("[{Channel}] nicovideo WebSocket接続完了: attempt={Attempt} activeLvId={LvId}",
-            _channel, CurrentConnectionAttemptId, activeLvId);
-        await SendTextAsync(watchWs, """{"type":"startWatching","data":{"reconnect":false}}""", ct);
-
         var state = new NicovideoState { ActiveLvId = activeLvId };
         var watchBuf = new byte[32768];
         int watchCount = 0;
@@ -303,6 +304,14 @@ public sealed class NicovideoUpstreamChannel : UpstreamChannelBase
 
         try
         {
+            // 接続に失敗したときも finally を通し、ローカル待避に戻す。戻さないと次の接続まで
+            // （403 なら 1 時間）「動作中」と表示されたまま、投稿もローカルコメントも使えない
+            await watchWs.ConnectAsync(new Uri(webSocketUrl), _webSocketInvoker, ct);
+            _logger.LogInformation("[{Channel}] nicovideo WebSocket接続完了: attempt={Attempt} activeLvId={LvId}",
+                _channel, CurrentConnectionAttemptId, activeLvId);
+            await SendTextAsync(watchWs, """{"type":"startWatching","data":{"reconnect":false}}""", ct);
+            lastProgressUtc = DateTimeOffset.UtcNow;
+
             while (!ct.IsCancellationRequested && watchWs.State == WebSocketState.Open)
             {
                 // keepSeat は seat 受信後に開始し、発火した後だけ再スケジュールする。
