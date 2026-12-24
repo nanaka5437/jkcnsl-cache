@@ -334,6 +334,9 @@ public class ChannelManager
                             if (!commentable && !isLocalPostTarget)
                             {
                                 _logger.LogWarning("[{Ch}] commentable=false のため投稿を拒否", channel);
+                                await ws.SendAsync(
+                                    "{\"type\":\"error\",\"data\":{\"code\":\"COMMENT_POST_NOT_ALLOWED\"}}"u8.ToArray(),
+                                    WebSocketMessageType.Text, true, ct);
                                 _metrics.RecordPostResult("COMMENT_POST_NOT_ALLOWED");
                                 continue;
                             }
