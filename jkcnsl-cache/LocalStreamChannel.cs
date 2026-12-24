@@ -248,29 +248,17 @@ public sealed class LocalStreamChannel : UpstreamChannelBase
         }
     }
 
-    // ほかのコメントチャンネルと同じく、何も送ってこない接続はアイドルタイムアウトで切る
+    // ほかのコメントチャンネルと同じく、応答しなくなった接続は Ping で見つけて切る
     // （応答しない接続が MaxClients / MaxTotalClients の枠を占有し続けないようにする）
-    private async Task ReceiveUntilCloseAsync(WebSocket ws, CancellationToken ct)
+    private static async Task ReceiveUntilCloseAsync(WebSocket ws, CancellationToken ct)
     {
         var buffer = new byte[256];
-        var idleTimeout = CommentIdleTimeout;
         try
         {
             while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
             {
-                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeoutCts.CancelAfter(idleTimeout);
-                try
-                {
-                    var result = await ws.ReceiveAsync(buffer, timeoutCts.Token);
-                    if (result.MessageType == WebSocketMessageType.Close) break;
-                }
-                catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
-                {
-                    _logger.LogDebug("[{Channel}] localstream セッションがアイドルタイムアウトしました: timeoutSeconds={T}",
-                        _channel, (int)idleTimeout.TotalSeconds);
-                    break;
-                }
+                var result = await ws.ReceiveAsync(buffer, ct);
+                if (result.MessageType == WebSocketMessageType.Close) break;
             }
         }
         catch { }
