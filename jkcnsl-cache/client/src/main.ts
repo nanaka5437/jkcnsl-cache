@@ -1010,7 +1010,9 @@ function handleChannelsStreamMessage(message: ChannelsStreamMessage) {
   updateProgramBanner()
   updateStageInfo()
   updatePostArea()
-  if (selectedChannel && !manualDisconnected && !watchWs && (userCookie || isSelectedAccountlessPostSource()))
+  // 切れたあとのつなぎ直しを待っている間（watchReconnectTimer）は、数秒おきに届く stats のたびにつながない
+  if (selectedChannel && !manualDisconnected && !watchWs && watchReconnectTimer === null &&
+    (userCookie || isSelectedAccountlessPostSource()))
     connectWatchWs(selectedChannel)
 }
 
