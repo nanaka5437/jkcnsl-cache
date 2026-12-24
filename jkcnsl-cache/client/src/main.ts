@@ -16,6 +16,7 @@ import { POST_COLORS, POST_POSITIONS, POST_SIZES, parseCommandState, buildPostMa
 import {
   readStoredNumber,
   readStoredStringArray,
+  includeNewChannels,
   channelsStreamRetryDelay,
   OwnPostTracker,
   isHttpsUrl,
@@ -65,6 +66,7 @@ const LS_COLLAPSED_CHANNELS = 'jkcnsl-collapsed-channels'
 const LS_SIDEBAR_SEARCH = 'jkcnsl-sidebar-search'
 const LS_SIDEBAR_CHANNEL_FILTERS = 'jkcnsl-sidebar-channel-filters'
 const LS_SIDEBAR_CHANNEL_FILTERS_SET = 'jkcnsl-sidebar-channel-filters-set'
+const LS_SIDEBAR_CHANNEL_FILTERS_KNOWN = 'jkcnsl-sidebar-channel-filters-known'
 const LS_CHANNEL_PROGRAM_GENRE_COLOR = 'jkcnsl-channel-program-genre-color'
 const LS_SCHEDULE_GENRE_FILTERS = 'jkcnsl-schedule-genre-filters'
 const LS_SCHEDULE_CHANNEL_FILTERS = 'jkcnsl-schedule-channel-filters'
@@ -86,6 +88,7 @@ let sidebarSearchText = localStorage.getItem(LS_SIDEBAR_SEARCH) ?? ''
 let channelProgramGenreColor = localStorage.getItem(LS_CHANNEL_PROGRAM_GENRE_COLOR) === '1'
 const sidebarChannelFilters = new Set<string>(readStoredStringArray(localStorage, LS_SIDEBAR_CHANNEL_FILTERS))
 let sidebarChannelFiltersInitialized = localStorage.getItem(LS_SIDEBAR_CHANNEL_FILTERS_SET) === '1'
+const sidebarKnownChannels = new Set<string>(readStoredStringArray(localStorage, LS_SIDEBAR_CHANNEL_FILTERS_KNOWN))
 const scheduleGenreFilters = new Set<string>(readStoredStringArray(localStorage, LS_SCHEDULE_GENRE_FILTERS))
 const scheduleChannelFilters = new Set<string>(readStoredStringArray(localStorage, LS_SCHEDULE_CHANNEL_FILTERS))
 let scheduleChannelFiltersInitialized = localStorage.getItem(LS_SCHEDULE_CHANNEL_FILTERS_SET) === '1'
@@ -159,15 +162,25 @@ function saveCollapsedChannels() {
 function saveSidebarChannelFilters() {
   localStorage.setItem(LS_SIDEBAR_CHANNEL_FILTERS, JSON.stringify([...sidebarChannelFilters]))
   localStorage.setItem(LS_SIDEBAR_CHANNEL_FILTERS_SET, '1')
+  localStorage.setItem(LS_SIDEBAR_CHANNEL_FILTERS_KNOWN, JSON.stringify([...sidebarKnownChannels]))
   sidebarChannelFiltersInitialized = true
 }
 
 function ensureSidebarChannelFiltersInitialized() {
-  if (sidebarChannelFiltersInitialized || channels.length === 0)
+  if (channels.length === 0)
     return
-  for (const ch of channels)
-    sidebarChannelFilters.add(ch.video)
-  saveSidebarChannelFilters()
+
+  // 以前の版は「知っているチャンネル」を保存していない。一覧に無いのが、利用者が外したからか、あとから増えたからかを
+  // 区別できないので、最初の一度だけは今あるチャンネルをすべて知っているものとし、選択を変えない
+  if (sidebarChannelFiltersInitialized && localStorage.getItem(LS_SIDEBAR_CHANNEL_FILTERS_KNOWN) === null) {
+    for (const ch of channels)
+      sidebarKnownChannels.add(ch.video)
+    saveSidebarChannelFilters()
+    return
+  }
+
+  if (includeNewChannels(sidebarChannelFilters, sidebarKnownChannels, channels.map(ch => ch.video)))
+    saveSidebarChannelFilters()
 }
 
 function renderSidebarChannelOptions() {
@@ -252,15 +265,7 @@ function ensureScheduleChannelFiltersInitialized() {
     return
   }
 
-  let changed = false
-  for (const ch of sourceChannels) {
-    if (scheduleKnownChannels.has(ch.video))
-      continue
-    scheduleChannelFilters.add(ch.video)
-    scheduleKnownChannels.add(ch.video)
-    changed = true
-  }
-  if (changed)
+  if (includeNewChannels(scheduleChannelFilters, scheduleKnownChannels, sourceChannels.map(ch => ch.video)))
     saveScheduleChannelFilters()
   else
     localStorage.setItem(LS_SCHEDULE_CHANNEL_FILTERS_KNOWN, JSON.stringify([...scheduleKnownChannels]))
@@ -651,8 +656,8 @@ sidebarReset.addEventListener('click', () => {
   channelProgramGenreColorInput.checked = false
   collapsedChannels.clear()
   sidebarChannelFilters.clear()
-  for (const ch of channels)
-    sidebarChannelFilters.add(ch.video)
+  sidebarKnownChannels.clear()
+  includeNewChannels(sidebarChannelFilters, sidebarKnownChannels, channels.map(ch => ch.video))
   localStorage.removeItem(LS_SIDEBAR_SEARCH)
   localStorage.setItem(LS_CHANNEL_PROGRAM_GENRE_COLOR, '0')
   saveSidebarChannelFilters()
@@ -1041,6 +1046,16 @@ function applyChannelPrograms(programs: Array<{ video: string; program: ProgramI
   channels = channels.map(ch => applyStreamStateToChannel(ch))
 }
 
+// 絞り込みと検索の結果、一覧に出すチャンネルか
+function isListedChannel(channel: ChannelInfo) {
+  if (!sidebarChannelFilters.has(channel.video))
+    return false
+  const q = searchEl.value.toLowerCase()
+  return channel.name.toLowerCase().includes(q) ||
+    channel.video.includes(q) ||
+    channel.sources.some(s => s.key.toLowerCase().includes(q))
+}
+
 function renderChannelList(force = false) {
   if (!force && updateChannelListItems())
     return
@@ -1050,14 +1065,7 @@ function renderChannelList(force = false) {
   }
   channelListRenderPending = false
   ensureSidebarChannelFiltersInitialized()
-  const q = searchEl.value.toLowerCase()
-  const filtered = channels.filter(c => {
-    if (!sidebarChannelFilters.has(c.video))
-      return false
-    return c.name.toLowerCase().includes(q) ||
-      c.video.includes(q) ||
-      c.sources.some(s => s.key.toLowerCase().includes(q))
-  })
+  const filtered = channels.filter(isListedChannel)
   chListEl.innerHTML = ''
   const groups = [
     { label: '地上波', items: filtered.filter(c => !c.bs) },
@@ -1163,6 +1171,10 @@ function renderChannelList(force = false) {
 function updateChannelListItems() {
   const items = chListEl.querySelectorAll<HTMLElement>('[data-channel-video]')
   if (items.length === 0) return false
+
+  // 増えたチャンネルにはまだ行が無いので作り直す
+  const shown = new Set([...items].map(el => el.dataset.channelVideo))
+  if (channels.some(channel => isListedChannel(channel) && !shown.has(channel.video))) return false
 
   const channelsByVideo = new Map(channels.map(channel => [channel.video, channel]))
   let missing = false

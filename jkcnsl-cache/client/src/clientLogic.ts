@@ -20,6 +20,19 @@ export function readStoredStringArray(storage: ReadableStorage, key: string): st
   }
 }
 
+// ---- 表示するチャンネルの選択 ----
+// 選択を保存したあとでサーバーに増えたチャンネルを、表示する側に加える。
+// known（知っているチャンネル）にあって selected に無いものは利用者が外したものなので、そのままにする。
+// 変更があったら true を返す
+export function includeNewChannels(selected: Set<string>, known: Set<string>, videos: string[]): boolean {
+  const added = videos.filter(video => !known.has(video))
+  for (const video of added) {
+    known.add(video)
+    selected.add(video)
+  }
+  return added.length > 0
+}
+
 // ---- チャンネル一覧ストリームの再接続間隔 ----
 // 失敗が続くほど間隔を延ばし（5 秒→最大 60 秒）、ゆらぎを加えて、サーバー再起動の直後や
 // 接続数の上限で断られたときに全クライアントが同じ瞬間につなぎ直さないようにする
