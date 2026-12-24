@@ -23,6 +23,11 @@ public sealed class NichanUpstreamChannel : UpstreamChannelBase
     private readonly PriorityQueue<PendingRes, (DateTimeOffset Due, long Seq)> _pending = new();
     private readonly Queue<(DateTimeOffset At, byte[] Message)> _history = new();
     private readonly Dictionary<string, ThreadState> _threads = new(StringComparer.Ordinal);
+    // 追跡から外したスレを、どこまで読んだか。勢いの順位が前後してすぐ選び直されたスレは dat を先頭から
+    // 取り直すので、これがないと、さかのぼって流す範囲のレスが二重に流れる
+    private readonly Dictionary<string, (int ResCount, DateTimeOffset FetchedAt)> _droppedThreads = new(StringComparer.Ordinal);
+    // 5ch の時計がこちらより進んでいても取りこぼさないよう、さかのぼる範囲より少し長く覚えておく
+    private static readonly TimeSpan DroppedThreadMargin = TimeSpan.FromMinutes(5);
     private long _startedAtTicks;
     // Force が実際の勢いを表すようになる時刻（スレの追跡を始めてから ForceWarmUp 後）。追跡前は long.MaxValue
     private long _forceReadyAtTicks = long.MaxValue;
@@ -150,6 +155,8 @@ public sealed class NichanUpstreamChannel : UpstreamChannelBase
             {
                 _pending.Clear();
                 _threads.Clear();
+                // 未配信のレスも捨てたので、読んだ位置も忘れて取り直す
+                _droppedThreads.Clear();
                 _threadsMessage = null;
             }
         }
@@ -179,7 +186,12 @@ public sealed class NichanUpstreamChannel : UpstreamChannelBase
                     nextSelect = DateTimeOffset.MinValue;
                     lastSelectAt = null;
                     Interlocked.Exchange(ref _forceReadyAtTicks, long.MaxValue);
-                    lock (_lock) { _threads.Clear(); _threadsMessage = null; }
+                    lock (_lock)
+                    {
+                        foreach (var key in _threads.Keys.ToArray())
+                            RemoveThread(key);
+                        _threadsMessage = null;
+                    }
                 }
             }
             else if (now - lastClientSeen > IdleAfter)
@@ -247,7 +259,7 @@ public sealed class NichanUpstreamChannel : UpstreamChannelBase
             lock (_lock)
             {
                 foreach (var (key, _) in _threads.Where(kv => kv.Value.Dropping).ToArray())
-                    _threads.Remove(key);
+                    RemoveThread(key);
             }
             UpdateRunningStatus();
             await PublishThreadListAsync();
@@ -270,6 +282,13 @@ public sealed class NichanUpstreamChannel : UpstreamChannelBase
             _options.MaxThreadsPerChannel, ct);
     }
 
+    // _lock の中で呼ぶ
+    private void RemoveThread(string key)
+    {
+        if (_threads.Remove(key, out var state) && state.LastFetchAt is { } fetchedAt)
+            _droppedThreads[key] = (state.Loader.ResCount, fetchedAt);
+    }
+
     private void ApplySelection(IReadOnlyList<NichanSelectedThread> selectedThreads, DateTimeOffset backlogFrom)
     {
         lock (_lock)
@@ -282,9 +301,14 @@ public sealed class NichanUpstreamChannel : UpstreamChannelBase
             foreach (var (key, old) in _threads.Where(kv => !keep.Contains(kv.Key)).ToArray())
             {
                 if (old.Finished)
-                    _threads.Remove(key);
+                    RemoveThread(key);
                 else
                     old.Dropping = true;
+            }
+            foreach (var (key, dropped) in _droppedThreads.ToArray())
+            {
+                if (dropped.FetchedAt < backlogFrom - DroppedThreadMargin)
+                    _droppedThreads.Remove(key);
             }
             foreach (var thread in selected)
             {
@@ -300,6 +324,7 @@ public sealed class NichanUpstreamChannel : UpstreamChannelBase
                 {
                     Title = thread.Title,
                     BacklogFrom = backlogFrom,
+                    AlreadyReadCount = _droppedThreads.Remove(thread.Address.Identity, out var readBefore) ? readBefore.ResCount : 0,
                     ProgramMatch = programMatches.Contains(thread.Address.Identity),
                 };
             }
@@ -373,6 +398,8 @@ public sealed class NichanUpstreamChannel : UpstreamChannelBase
             foreach (var res in newRes)
             {
                 if (res.Number <= 1 || res.Number > 1000 || res.PostedAt is not { } postedAt)
+                    continue;
+                if (res.Number <= state.AlreadyReadCount)
                     continue;
                 if (postedAt < state.BacklogFrom)
                     continue;
@@ -568,6 +595,8 @@ public sealed class NichanUpstreamChannel : UpstreamChannelBase
         public NichanDatLoader Loader { get; }
         public string? Title { get; set; }
         public DateTimeOffset BacklogFrom { get; set; }
+        // 前に追跡していたときに読み終えたレス番号。ここまでは流さない
+        public int AlreadyReadCount { get; init; }
         public DateTimeOffset RetryAt { get; set; } = DateTimeOffset.MinValue;
         public int Failures { get; set; }
         public bool Finished { get; set; }
