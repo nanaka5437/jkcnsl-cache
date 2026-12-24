@@ -205,10 +205,8 @@ public abstract class UpstreamChannelBase
     private readonly TimeSpan _commentIdleTimeout;
     protected virtual TimeSpan CommentIdleTimeout => _commentIdleTimeout;
 
-    // コメントクライアントの接続直後に送るメッセージ（直近コメントの履歴など）
+    // コメントクライアント・購読者の登録直後に送るメッセージ（直近コメントの履歴など）
     protected virtual IReadOnlyList<ReadOnlyMemory<byte>> GetInitialMessages() => [];
-    // 購読者の登録直後に渡すメッセージ。既定はコメントクライアントと同じ
-    protected virtual IReadOnlyList<ReadOnlyMemory<byte>> GetSubscriberInitialMessages() => GetInitialMessages();
 
     // このチャンネルが配信するメッセージをプロセス内で受け取る。
     // onMessage はブロードキャストの途中で同期的に呼ばれるので、すぐ戻ること（渡されたバッファは呼び出し後に再利用され得る）。
@@ -217,7 +215,7 @@ public abstract class UpstreamChannelBase
     {
         var id = Guid.NewGuid();
         _subscribers[id] = new Subscriber(onMessage, viewers);
-        foreach (var message in GetSubscriberInitialMessages())
+        foreach (var message in GetInitialMessages())
             InvokeSubscriber(id, onMessage, message);
         return new Subscription(this, id);
     }
@@ -383,7 +381,7 @@ public abstract class UpstreamChannelBase
         }
     }
 
-    protected async Task BroadcastAsync(ReadOnlyMemory<byte> message)
+    protected internal async Task BroadcastAsync(ReadOnlyMemory<byte> message)
     {
         if (CommentStorage != null && message.Span.StartsWith("{\"chat\""u8))
             CommentStorage.TryEnqueue(_channel, message);
