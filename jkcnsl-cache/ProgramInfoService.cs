@@ -762,7 +762,7 @@ public sealed class ProgramInfoService : BackgroundService
             }
             _logger.LogWarning("[ProgramInfo] AT-X 番組表APIの解析結果が0件です: url={Url}", apiUrl);
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[ProgramInfo] AT-X 番組表API取得に失敗しました: url={Url}", apiUrl);
@@ -783,7 +783,7 @@ public sealed class ProgramInfoService : BackgroundService
             _logger.LogInformation("[ProgramInfo] AT-X 番組表を更新しました: source=html count={Count}", programs.Count);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[ProgramInfo] AT-X 番組表取得に失敗しました: url={Url}", url);
@@ -837,7 +837,7 @@ public sealed class ProgramInfoService : BackgroundService
                 channelVideo, programs.Count, broadcastDate);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[ProgramInfo] BS日テレサブチャンネル番組表取得に失敗しました: channel={Channel} url={Url}",
@@ -892,7 +892,7 @@ public sealed class ProgramInfoService : BackgroundService
                 channelVideo, programs.Count, broadcastDate);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[ProgramInfo] BS-TBSサブチャンネル番組表取得に失敗しました: channel={Channel} url={Url}",
@@ -943,7 +943,7 @@ public sealed class ProgramInfoService : BackgroundService
                 channelVideo, programs.Count, broadcastDate);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[ProgramInfo] BSフジサブチャンネル番組表取得に失敗しました: channel={Channel} nowTodayUrl={NowTodayUrl}",
@@ -1097,7 +1097,7 @@ public sealed class ProgramInfoService : BackgroundService
                 programs.Count);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[ProgramInfo] 放送大学 EPG 取得に失敗しました: channel=jk531 url={Url}",
