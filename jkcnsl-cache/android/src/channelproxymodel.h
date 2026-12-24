@@ -11,6 +11,7 @@ class ChannelProxyModel : public QSortFilterProxyModel {
     Q_PROPERTY(bool    manageMode           READ manageMode           WRITE setManageMode           NOTIFY manageModeChanged)
     Q_PROPERTY(int     hiddenCount          READ hiddenCount                                         NOTIFY hiddenChannelsChanged)
     Q_PROPERTY(int     sourceRevision       READ sourceRevision                                      NOTIFY sourceRevisionChanged)
+    // 折りたたんだ行はここでは除かない（除くと一覧の見出しごと消えて開けなくなる）。隠すのは ChannelListPage.qml
     Q_PROPERTY(bool    terrestrialCollapsed READ terrestrialCollapsed WRITE setTerrestrialCollapsed NOTIFY terrestrialCollapsedChanged)
     Q_PROPERTY(bool    bsCollapsed          READ bsCollapsed          WRITE setBsCollapsed          NOTIFY bsCollapsedChanged)
 

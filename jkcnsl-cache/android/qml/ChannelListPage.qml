@@ -16,7 +16,10 @@ Page {
         width: parent.width
 
         // ─── フィルター・ソート・管理バー ──────────────────────────────
+        // ボタンの高さはバーに合わせる。Material の既定（52px）のままだとはみ出し、
+        // すぐ下にある「地上波」の見出しへのタップを取ってしまう
         Rectangle {
+            id: filterBar
             width: parent.width
             height: 36
             color: clr.header
@@ -43,6 +46,7 @@ Page {
                         visible: channelModel.hiddenCount > 0
                         text: "全て表示"
                         flat: true
+                        Layout.preferredHeight: filterBar.height
                         font.pixelSize: 12
                         Material.foreground: Material.accentColor
                         leftPadding: 8; rightPadding: 8
@@ -52,6 +56,7 @@ Page {
                     Button {
                         text: "完了"
                         flat: true
+                        Layout.preferredHeight: filterBar.height
                         font.pixelSize: 12
                         Material.foreground: clr.text
                         leftPadding: 8; rightPadding: 8
@@ -71,6 +76,7 @@ Page {
                         Button {
                             text: modelData[0]
                             flat: true
+                            Layout.preferredHeight: filterBar.height
                             highlighted: channelModel.bsFilter === modelData[1]
                             font.pixelSize: 12
                             leftPadding: 8; rightPadding: 8
@@ -174,6 +180,9 @@ Page {
 
         delegate: ChannelItem {
             width: listView.width
+            // 見出しの無い表示（勢い順・管理モード）では開けないので、折りたたみは効かせない
+            collapsed: listView.section.property !== ""
+                       && (model.bs ? channelModel.bsCollapsed : channelModel.terrestrialCollapsed)
             channelName:      model.name
             channelVideo:     model.video
             force:            model.force

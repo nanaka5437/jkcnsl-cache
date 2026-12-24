@@ -93,14 +93,12 @@ void ChannelProxyModel::setManageMode(bool m) {
 void ChannelProxyModel::setTerrestrialCollapsed(bool c) {
     if (m_terrestrialCollapsed == c) return;
     m_terrestrialCollapsed = c;
-    beginFilterChange(); endFilterChange();
     emit terrestrialCollapsedChanged();
 }
 
 void ChannelProxyModel::setBsCollapsed(bool c) {
     if (m_bsCollapsed == c) return;
     m_bsCollapsed = c;
-    beginFilterChange(); endFilterChange();
     emit bsCollapsedChanged();
 }
 
@@ -132,14 +130,10 @@ void ChannelProxyModel::clearHidden() {
 bool ChannelProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const {
     const auto idx = sourceModel()->index(sourceRow, 0, sourceParent);
 
-    // 管理モードでは折りたたみ・非表示を無視して全チャンネル表示
+    // 管理モードでは非表示を無視して全チャンネル表示
     if (!m_manageMode) {
         const QString video = sourceModel()->data(idx, ChannelModel::VideoRole).toString();
         if (m_hiddenChannels.contains(video)) return false;
-
-        const bool bs = sourceModel()->data(idx, ChannelModel::BsRole).toBool();
-        if (bs  && m_bsCollapsed)           return false;
-        if (!bs && m_terrestrialCollapsed)  return false;
     }
 
     if (!m_searchText.isEmpty()) {
