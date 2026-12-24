@@ -102,6 +102,22 @@ private slots:
         QVERIFY(model.getSourcesByVideo(QStringLiteral("nope")).isEmpty());
     }
 
+    // 公式が未設定のチャンネルを、設定済みのソースで開く
+    void defaultSourceKeyPrefersConfiguredSource() {
+        ChannelModel model;
+        model.applySnapshot(json(R"({"type":"snapshot","channels":[
+          {"id":1,"video":"jk1","sources":[{"key":"jk1","configured":true},{"key":"jk1r","configured":true}]},
+          {"id":10,"video":"jk10","sources":[{"key":"jk10","configured":false},{"key":"co10","configured":true},{"key":"jk10r","configured":true}]},
+          {"id":12,"video":"jk12","sources":[{"key":"jk12","configured":false},{"key":"jk12r","configured":false},{"key":"jk12n","configured":true}]},
+          {"id":13,"video":"jk13","sources":[{"key":"jk13","configured":false}]}
+        ]})"));
+        QCOMPARE(model.defaultSourceKey(QStringLiteral("jk1")), QStringLiteral("jk1"));
+        QCOMPARE(model.defaultSourceKey(QStringLiteral("jk10")), QStringLiteral("jk10r"));
+        QCOMPARE(model.defaultSourceKey(QStringLiteral("jk12")), QStringLiteral("jk12n"));
+        QCOMPARE(model.defaultSourceKey(QStringLiteral("jk13")), QStringLiteral("jk13"));
+        QCOMPARE(model.defaultSourceKey(QStringLiteral("jk999")), QStringLiteral("jk999"));
+    }
+
     void commentModelSkipsEmptyContent() {
         CommentModel model;
         model.addChat({{"content", QString()}, {"no", 1}});

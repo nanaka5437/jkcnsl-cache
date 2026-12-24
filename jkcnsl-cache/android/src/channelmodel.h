@@ -34,6 +34,8 @@ public:
 
     Q_INVOKABLE QVariantList getSources(int row) const;
     Q_INVOKABLE QVariantList getSourcesByVideo(const QString &video) const;
+    // チャンネルを開くときに最初に選ぶソースのキー
+    Q_INVOKABLE QString defaultSourceKey(const QString &video) const;
 
 public slots:
     void applySnapshot(const QJsonObject &msg);
