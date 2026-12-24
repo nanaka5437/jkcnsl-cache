@@ -1969,6 +1969,17 @@ public sealed class ProgramInfoService : BackgroundService
             : genre.ToUpperInvariant();
     }
 
+    // 外部インポートのジャンルを、ほかの取得元と同じ「0x＋大分類 1 桁」にそろえる。
+    // EDCB のアップローダーは ARIB の大分類・中分類を並べた 2 桁（"70" など）で送ってくる。
+    // そのままだと画面の色分け・ジャンルの絞り込み・ジャンル名のどれにも合わない
+    internal static (string? Code, string? Name) NormalizeImportedGenre(string? genreCode, string? genreName)
+    {
+        var code = string.IsNullOrWhiteSpace(genreCode) ? null : NormalizeGenreCode(genreCode);
+        if (code != null && Regex.Match(code, "^(?:0x)?([0-9A-F])[0-9A-F]?$") is { Success: true } match)
+            code = "0x" + match.Groups[1].Value;
+        return (code, string.IsNullOrWhiteSpace(genreName) ? GenreName(code) : genreName.Trim());
+    }
+
     private static string? GenreName(string? genreCode) => genreCode switch
     {
         "0x0" => "ニュース／報道",
