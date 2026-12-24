@@ -180,8 +180,9 @@ public abstract class UpstreamChannelBase
         {
             if (_running) return;
             _cts = new CancellationTokenSource();
-            _runTask = RunLoopAsync(_cts.Token);
+            // ループが最初の待ちより前に終わっても、終了時の _running = false を上書きしないよう先に立てる
             _running = true;
+            _runTask = RunLoopAsync(_cts.Token);
         }
         // RunLoopAsync は fire-and-forget のため、内部の try/catch をすり抜けた
         // 想定外の例外（フィルタ内の例外など）が起きてもログに残し、UnobservedTaskException を防ぐ。
@@ -580,7 +581,9 @@ public abstract class UpstreamChannelBase
                 try { await Task.Delay(5_000, ct); }
                 catch (OperationCanceledException) { break; }
             }
-            catch (OperationCanceledException) { break; }
+            // 停止の指示のときだけ抜ける。HttpClient の時間切れも TaskCanceledException なので、
+            // 区別しないとループが終わり、次に誰かがつなぎに来るまで再接続されない
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex)
             {
                 if (ct.IsCancellationRequested) break;
