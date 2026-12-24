@@ -2150,7 +2150,7 @@ function updateCommandToggleState() {
   const state = parseCommandState(postMail.value)
   const posMark = state.position === 'ue' ? '▲' : state.position === 'shita' ? '▼' : '▶'
   const custom = state.color !== 'white' || state.position !== 'naka' ||
-    state.size !== 'medium' || state.extras.length > 0
+    state.size !== 'medium' || state.font !== 'defont' || state.extras.length > 0
   cmdToggle.classList.toggle('cmd-custom', custom)
   cmdToggle.classList.toggle('cmd-small', state.size === 'small')
   cmdToggle.classList.toggle('cmd-big', state.size === 'big')
@@ -2214,6 +2214,7 @@ function postComment() {
   if (m.color !== 'white') data.color = m.color
   if (m.size !== 'medium') data.size = m.size
   if (m.position !== 'naka') data.position = m.position
+  if (m.font !== 'defont') data.font = m.font
   watchWs.send(JSON.stringify({
     type: 'postComment',
     data,

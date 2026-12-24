@@ -291,7 +291,7 @@ NX-Jikkyo の getchannels 互換の XML を返します（2秒キャッシュ）
 - color: `white`
 - position: `naka`
 - size: `medium`
-- font: 既定フォント
+- font: `defont`（既定フォント。ほかに `mincho` / `gothic`）
 
 ニコニコログインが必要かどうかは `requiresAuth` で判断してください。`local` と `refuge` ソースは、`commentable` が `true` の場合、ニコニコアカウントなしで投稿できます。
 
