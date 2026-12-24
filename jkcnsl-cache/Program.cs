@@ -416,13 +416,14 @@ app.MapPost("/api/admin/epg/import", async (
             continue;
         }
 
+        var (genreCode, genreName) = ProgramInfoService.NormalizeImportedGenre(program.GenreCode, program.GenreName);
         programs.Add(new EpgProgram(
             program.Title.Trim(),
             startAt,
             endAt,
             source,
-            string.IsNullOrWhiteSpace(program.GenreCode) ? null : program.GenreCode.Trim(),
-            string.IsNullOrWhiteSpace(program.GenreName) ? null : program.GenreName.Trim()));
+            genreCode,
+            genreName));
     }
 
     if (errors.Count > 0)
