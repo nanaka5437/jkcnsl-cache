@@ -494,6 +494,7 @@ public sealed class ProgramInfoService : BackgroundService
         IReadOnlyList<EpgProgram> programs,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var normalized = programs
             .Where(program => !string.IsNullOrWhiteSpace(program.Title) && program.EndAt > program.StartAt)
             .OrderBy(program => program.StartAt)
@@ -514,8 +515,10 @@ public sealed class ProgramInfoService : BackgroundService
         }
 
         var changed = EvaluateCurrentPrograms(DateTimeOffset.UtcNow);
+        // 取り込み元（ct）が応答を待たずに切断しても、視聴中のクライアントへの配信は続ける。途中で止めると、
+        // 送信中のクライアントの接続まで切れてしまう。応答しない相手は配信側の時間制限で打ち切られる
         if (changed)
-            await _broadcaster.BroadcastAsync(CreateProgramsPayload(), ct);
+            await _broadcaster.BroadcastAsync(CreateProgramsPayload(), CancellationToken.None);
 
         _logger.LogInformation("[ProgramInfo] 外部EPGを取り込みました: channel={Channel} count={Count} start={Start} end={End}",
             channel, normalized.Count, normalized.First().StartAt, normalized.Last().EndAt);
