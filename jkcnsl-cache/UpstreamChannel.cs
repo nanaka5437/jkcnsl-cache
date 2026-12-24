@@ -194,11 +194,7 @@ public sealed class UpstreamChannel : UpstreamChannelBase
                 commentCount += r.Count;
                 if (r.EndOfMessage)
                 {
-                    var msg = NormalizeDownstreamMessage(commentBuf.AsMemory(0, commentCount));
-                    if (ShouldCacheControlMessage(msg))
-                        CacheControlMessage(msg);
-                    TryRecordChatComment(msg);
-                    await BroadcastAsync(msg);
+                    await HandleCommentMessageAsync(commentBuf.AsMemory(0, commentCount));
                     commentCount = 0;
                 }
                 else if (commentCount >= commentBuf.Length)
@@ -490,16 +486,52 @@ public sealed class UpstreamChannel : UpstreamChannelBase
             ? _channel[..^1]
             : _channel;
 
-    private void TryRecordChatComment(ReadOnlyMemory<byte> message)
+    // 上流のコメントサーバーから届いた 1 メッセージを配信する
+    internal async Task HandleCommentMessageAsync(ReadOnlyMemory<byte> raw)
     {
+        var message = NormalizeDownstreamMessage(raw);
+        if (ShouldCacheControlMessage(message))
+            CacheControlMessage(message);
+        if (TryGetCommentNumber(message, out var thread, out var no))
+        {
+            if (!TryRememberComment(thread, no)) return;
+            RecordComment(no);
+        }
+        await BroadcastAsync(message);
+    }
+
+    private static bool TryGetCommentNumber(ReadOnlyMemory<byte> message, out string thread, out long no)
+    {
+        thread = "";
+        no = 0;
         try
         {
-            using var doc = System.Text.Json.JsonDocument.Parse(message);
-            if (doc.RootElement.TryGetProperty("chat", out var chat) &&
-                chat.TryGetProperty("no", out var no))
-                RecordComment(no.GetInt64());
+            using var doc = JsonDocument.Parse(message);
+            if (!doc.RootElement.TryGetProperty("chat", out var chat) ||
+                !chat.TryGetProperty("no", out var noElement))
+                return false;
+            no = noElement.GetInt64();
+            if (chat.TryGetProperty("thread", out var threadElement))
+                thread = threadElement.ToString();
+            return true;
         }
-        catch { }
+        catch { return false; }
+    }
+
+    // 上流は接続のたびに直近のコメント（res_from = -10）を送ってくる。再接続のときは、つないだままの
+    // クライアントに同じコメントが二重に届き、保存と勢いにも二重に数えられるので、受け取り済みの分は捨てる
+    private const int RecentCommentLimit = 100;
+    private readonly HashSet<(string Thread, long No)> _recentComments = new();
+    private readonly Queue<(string Thread, long No)> _recentCommentOrder = new();
+    internal int RememberedCommentCount => _recentComments.Count;
+
+    private bool TryRememberComment(string thread, long no)
+    {
+        if (!_recentComments.Add((thread, no))) return false;
+        _recentCommentOrder.Enqueue((thread, no));
+        if (_recentCommentOrder.Count > RecentCommentLimit)
+            _recentComments.Remove(_recentCommentOrder.Dequeue());
+        return true;
     }
 
     private sealed class ConnectionState
