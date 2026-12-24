@@ -19,6 +19,8 @@ public static class NicovideoAuth
     private const string LoginUrl  = "https://account.nicovideo.jp/login?site=niconico";
     private const string LoginPost = "https://account.nicovideo.jp/login/redirector?site=niconico";
 
+    private const string MfaPagePrefix = "https://account.nicovideo.jp/mfa";
+
     private const int MaxMfaSessions = 1000;
     private record MfaSession(HttpClient Http, CookieContainer Cookies, string MfaUri, DateTime Expires);
     private static readonly ConcurrentDictionary<string, MfaSession> _mfaSessions = new();
@@ -82,22 +84,11 @@ public static class NicovideoAuth
 
             // 2FA: MFA ページへリダイレクトされた
             var finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri ?? "";
-            if (finalUrl.StartsWith("https://account.nicovideo.jp/mfa", StringComparison.Ordinal))
+            if (finalUrl.StartsWith(MfaPagePrefix, StringComparison.Ordinal))
             {
-                var body = await resp.Content.ReadAsStringAsync(ct);
-                var m = Regex.Match(body,
-                    @"<form(?= )([^>]*? action=""(/mfa[^>""]*)""[^>]*)>",
-                    RegexOptions.IgnoreCase);
-                if (m.Success && Regex.IsMatch(m.Groups[1].Value, @" method=""[Pp][Oo][Ss][Tt]"""))
-                {
-                    var mfaUri = "https://account.nicovideo.jp" +
-                                 HttpUtility.HtmlDecode(m.Groups[2].Value);
-                    var token = Guid.NewGuid().ToString("N");
-                    _mfaSessions[token] = new MfaSession(http, cookies, mfaUri,
-                        DateTime.UtcNow.AddMinutes(5));
-                    CleanupExpired();
-                    return new LoginResult(MfaRequired: true, MfaToken: token);
-                }
+                var mfaUri = FindMfaFormUri(await resp.Content.ReadAsStringAsync(ct));
+                if (mfaUri != null)
+                    return new LoginResult(MfaRequired: true, MfaToken: AddMfaSession(http, cookies, mfaUri));
             }
 
             http.Dispose();
@@ -114,6 +105,25 @@ public static class NicovideoAuth
         }
     }
 
+    // MFA ページの入力フォームの送信先。見つからなければ null
+    private static string? FindMfaFormUri(string html)
+    {
+        var m = Regex.Match(html,
+            @"<form(?= )([^>]*? action=""(/mfa[^>""]*)""[^>]*)>",
+            RegexOptions.IgnoreCase);
+        return m.Success && Regex.IsMatch(m.Groups[1].Value, @" method=""[Pp][Oo][Ss][Tt]""")
+            ? "https://account.nicovideo.jp" + HttpUtility.HtmlDecode(m.Groups[2].Value)
+            : null;
+    }
+
+    internal static string AddMfaSession(HttpClient http, CookieContainer cookies, string mfaUri)
+    {
+        var token = Guid.NewGuid().ToString("N");
+        _mfaSessions[token] = new MfaSession(http, cookies, mfaUri, DateTime.UtcNow.AddMinutes(5));
+        CleanupExpired();
+        return token;
+    }
+
     public static async Task<LoginResult> SubmitMfaAsync(
         string mfaToken, string otp, bool trustDevice, CancellationToken ct)
     {
@@ -127,49 +137,69 @@ public static class NicovideoAuth
             return new LoginResult(Error: "セッションがタイムアウトしました");
         }
 
-        using (session.Http)
+        // 打ち間違いや通信の失敗のときは、同じ mfaToken で期限までやり直せるようセッションを戻す
+        // （処理中は取り出しておき、同じトークンの同時送信を防ぐ）
+        var finished = false;
+        try
         {
-            try
+            var formData = new List<KeyValuePair<string, string>>
             {
-                var formData = new List<KeyValuePair<string, string>>
+                new("otp", otp.Trim()),
+                new("loginBtn", "ログイン"),
+                new("device_name", DeviceName),
+            };
+            if (trustDevice)
+                formData.Add(new("is_mfa_trusted_device", "true"));
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, session.MfaUri)
+            {
+                Content = new FormUrlEncodedContent(formData),
+            };
+            req.Headers.Add("Referer", session.MfaUri);
+
+            using var resp = await session.Http.SendAsync(req, ct);
+
+            if (!resp.Headers.Contains("x-niconico-id"))
+            {
+                // MFA ページ以外へ移されたら、ニコニコ側の手続きは終わっている
+                var finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri ?? "";
+                if (!finalUrl.StartsWith(MfaPagePrefix, StringComparison.Ordinal))
                 {
-                    new("otp", otp.Trim()),
-                    new("loginBtn", "ログイン"),
-                    new("device_name", DeviceName),
-                };
-                if (trustDevice)
-                    formData.Add(new("is_mfa_trusted_device", "true"));
-
-                using var req = new HttpRequestMessage(HttpMethod.Post, session.MfaUri)
-                {
-                    Content = new FormUrlEncodedContent(formData),
-                };
-                req.Headers.Add("Referer", session.MfaUri);
-
-                using var resp = await session.Http.SendAsync(req, ct);
-
-                if (!resp.Headers.Contains("x-niconico-id"))
-                    return new LoginResult(Error: "ワンタイムパスワードが正しくありません");
-
-                var userSession = ExtractUserSession(session.Cookies);
-                if (userSession == null)
-                    return new LoginResult(Error: "user_session の取得に失敗しました");
-
-                string? trustedToken = null;
-                if (trustDevice)
-                {
-                    foreach (var d in new[] { "nicovideo.jp", "account.nicovideo.jp" })
-                    {
-                        trustedToken = session.Cookies
-                            .GetCookies(new Uri($"https://{d}"))["mfa_trusted_device_token"]?.Value;
-                        if (!string.IsNullOrEmpty(trustedToken)) break;
-                    }
+                    finished = true;
+                    return new LoginResult(Error: "2段階認証に失敗しました。もう一度ログインしてください");
                 }
-
-                return new LoginResult(UserSession: userSession, MfaTrustedDeviceToken: trustedToken);
+                // フォームが出し直されていれば、次はその送信先を使う
+                if (FindMfaFormUri(await resp.Content.ReadAsStringAsync(ct)) is { } nextUri)
+                    session = session with { MfaUri = nextUri };
+                return new LoginResult(Error: "ワンタイムパスワードが正しくありません");
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (Exception ex) { return new LoginResult(Error: $"エラー: {ex.Message}"); }
+
+            finished = true;
+            var userSession = ExtractUserSession(session.Cookies);
+            if (userSession == null)
+                return new LoginResult(Error: "user_session の取得に失敗しました");
+
+            string? trustedToken = null;
+            if (trustDevice)
+            {
+                foreach (var d in new[] { "nicovideo.jp", "account.nicovideo.jp" })
+                {
+                    trustedToken = session.Cookies
+                        .GetCookies(new Uri($"https://{d}"))["mfa_trusted_device_token"]?.Value;
+                    if (!string.IsNullOrEmpty(trustedToken)) break;
+                }
+            }
+
+            return new LoginResult(UserSession: userSession, MfaTrustedDeviceToken: trustedToken);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) { return new LoginResult(Error: $"エラー: {ex.Message}"); }
+        finally
+        {
+            if (finished)
+                session.Http.Dispose();
+            else
+                _mfaSessions[mfaToken] = session;
         }
     }
 
