@@ -555,6 +555,10 @@ public class ChannelManager
     {
         if (string.IsNullOrWhiteSpace(channel)) return null;
 
+        // 設定の検索は大文字と小文字を区別しない。そろえておかないと、/comment/JK1 が jk1 とは別のチャンネルとして動き、
+        // 上流への接続もコメントの保存も二重になる
+        channel = channel.ToLowerInvariant();
+
         if (channel.StartsWith("ch", StringComparison.Ordinal))
         {
             var officialValue = "nicovideo:" + channel;
