@@ -205,7 +205,7 @@ public abstract class UpstreamChannelBase
     private readonly TimeSpan _commentIdleTimeout;
     protected virtual TimeSpan CommentIdleTimeout => _commentIdleTimeout;
 
-    // コメントクライアント・購読者の登録直後に送るメッセージ（直近コメントの履歴など）
+    // コメントクライアントの接続直後に送るメッセージ（直近コメントの履歴など）
     protected virtual IReadOnlyList<ReadOnlyMemory<byte>> GetInitialMessages() => [];
 
     // このチャンネルが配信するメッセージをプロセス内で受け取る。
@@ -215,6 +215,7 @@ public abstract class UpstreamChannelBase
     {
         var id = Guid.NewGuid();
         _subscribers[id] = new Subscriber(onMessage, viewers);
+        // 登録直後に渡すメッセージは、コメントクライアントと同じ
         foreach (var message in GetInitialMessages())
             InvokeSubscriber(id, onMessage, message);
         return new Subscription(this, id);
