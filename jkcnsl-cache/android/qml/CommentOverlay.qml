@@ -61,6 +61,8 @@ Item {
         })
         if (!obj) return
         trackItem(scrollItems, obj, maxScrollItems)
+        // 続けて届いたコメントが同じ行を選ばないように、すぐに押さえる（長さは下で文字幅に合わせて直す）
+        scrollTrackReady[track] = Date.now() + scrollMs * scrollRange
         Qt.callLater(function() {
             if (!obj) return
             const w   = Math.max(obj.implicitWidth, 20)
